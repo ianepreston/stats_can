@@ -169,6 +169,30 @@ def zip_update_tables(path: pathlib.Path | None = None, csv: bool = True) -> lis
     return update_table_list
 
 
+def _parse_ref_dates(dates: pd.Series) -> pd.Series:
+    """Parse reference periods to timestamps, or return them unchanged.
+
+    StatCan reference periods are ISO dates of different lengths: "2019" for
+    annual tables, "1981-01" for monthly ones and "2020-03-01" for daily ones.
+    Periods like fiscal years ("2015/2016") aren't dates, so a column that
+    doesn't parse is kept as text instead of being turned into NaT.
+
+    Parameters
+    ----------
+    dates: pd.Series
+        Reference periods as strings
+
+    Returns
+    -------
+    pd.Series
+        Parsed timestamps, or the original values if any of them don't parse
+    """
+    try:
+        return pd.to_datetime(dates, format="ISO8601")
+    except (ValueError, TypeError):
+        return dates
+
+
 def zip_table_to_dataframe(
     table: str, path: pathlib.Path | None = None
 ) -> pd.DataFrame:
@@ -232,7 +256,7 @@ def zip_table_to_dataframe(
     ]
     actual_cats = [col for col in possible_cats if col in col_names]
     df[actual_cats] = df[actual_cats].astype("category")
-    df["REF_DATE"] = pd.to_datetime(df["REF_DATE"], format="%Y-%m-%d", errors="coerce")
+    df["REF_DATE"] = _parse_ref_dates(df["REF_DATE"])
     return df
 
 
@@ -308,11 +332,7 @@ def vectors_to_df(
             continue
         ser = (
             pd.DataFrame(vec["vectorDataPoint"])
-            .assign(
-                refPer=lambda x: pd.to_datetime(
-                    x["refPer"], format="%Y-%m-%d", errors="coerce"
-                )
-            )
+            .assign(refPer=lambda x: _parse_ref_dates(x["refPer"]))
             .set_index("refPer")
             .rename(columns={"value": name})
             .filter([name])

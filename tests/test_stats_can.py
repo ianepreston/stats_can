@@ -250,3 +250,38 @@ def test_weird_dates(tmpdir):
     # Will fail if I don't have correct date parsing
     df = stats_can.sc.zip_table_to_dataframe("13100805", path=tmpdir)
     assert len(df) > 0
+    # Fiscal-year periods can't be parsed as dates, so they stay as text
+    # instead of being dropped
+    assert df["REF_DATE"].notna().all()
+    assert set(df["REF_DATE"]) == {"2015/2016", "2017/2018"}
+
+
+def test_monthly_ref_dates_parsed(tmpdir):
+    """Monthly REF_DATE values like 1981-01 parse to timestamps."""
+    tmpdir = pathlib.Path(tmpdir)
+    for f in ["18100204.json", "18100204-eng.zip"]:
+        shutil.copyfile(TEST_FILES_PATH / f, tmpdir / f)
+    df = stats_can.sc.zip_table_to_dataframe("18100204", path=tmpdir)
+    assert pd.api.types.is_datetime64_any_dtype(df["REF_DATE"])
+    assert df["REF_DATE"].notna().all()
+    assert df["REF_DATE"].min() == pd.Timestamp("1981-01-01")
+
+
+@pytest.mark.parametrize(
+    "values,expected",
+    [
+        (["2019", "2020"], ["2019-01-01", "2020-01-01"]),
+        (["1981-01", "1981-02"], ["1981-01-01", "1981-02-01"]),
+        (["2020-03-01", "2020-03-02"], ["2020-03-01", "2020-03-02"]),
+    ],
+)
+def test_parse_ref_dates(values, expected):
+    """Annual, monthly and daily reference periods parse to timestamps."""
+    actual = stats_can.sc._parse_ref_dates(pd.Series(values))
+    pd.testing.assert_series_equal(actual, pd.Series(pd.to_datetime(expected)))
+
+
+def test_parse_ref_dates_keeps_unparseable():
+    """Periods that aren't dates are returned unchanged."""
+    values = pd.Series(["2015/2016", "2017/2018"])
+    pd.testing.assert_series_equal(stats_can.sc._parse_ref_dates(values), values)
